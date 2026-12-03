@@ -47,7 +47,7 @@ const retrieveRelevantChunks = async (query, matchCount = 5) => {
 const retrieveAnswerContext = async (query, { withDiagnostics = false } = {}) => {
     const [relevant, records] = await Promise.all([
         retrieveRelevantChunks(query),
-        KbChunk.find({ source: { $in: ['resume', 'project'] } })
+        KbChunk.find({ source: { $in: ['resume', 'project', 'open-source'] } })
             .select('source sourceRef content').sort({ _id: 1 }).lean(),
     ]);
     const complete = records.map((record) => ({

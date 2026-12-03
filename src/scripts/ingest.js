@@ -14,6 +14,7 @@ const { PDFParse } = require('pdf-parse');
 const connectDB = require('../config/database');
 const ProjectDetails = require('../models/ProjectDetails');
 const KbChunk = require('../models/KbChunk');
+const openSourceRecords = require('../data/openSource');
 const { chunkText, embedBatch, EMBEDDING_DIMENSION } = require('../services/embeddingService');
 
 const RESUME_PATH =
@@ -28,7 +29,9 @@ const buildResumeChunks = async () => {
     const parser = new PDFParse({ data: buffer });
     const { text } = await parser.getText();
     await parser.destroy();
-    const chunks = chunkText(text);
+    // Page markers ("-- 1 of 2 --") become their own chunks and would then sit
+    // in every chat context carrying no information.
+    const chunks = chunkText(text).filter((content) => content.trim().length >= 40);
     return chunks.map((content) => ({ source: 'resume', sourceRef: null, content }));
 };
 
@@ -60,6 +63,11 @@ const buildProjectChunks = async () => {
     });
 };
 
+// Upstream contributions: hand-written records, one chunk each, so a pull
+// request is never split across chunks.
+const buildOpenSourceChunks = () =>
+    openSourceRecords.map(({ ref, content }) => ({ source: 'open-source', sourceRef: ref, content }));
+
 // Prepare everything before touching the existing knowledge base.
 const prepareChunks = async (source, records) => {
     if (!records.length) throw new Error(`No ${source} content; existing chunks were preserved`);
@@ -90,8 +98,10 @@ const run = async () => {
         if (mongoose.connection.readyState !== 1) throw new Error('Database connection unavailable');
         const resume = await prepareChunks('resume', await buildResumeChunks());
         const projects = await prepareChunks('project', await buildProjectChunks());
+        const openSource = await prepareChunks('open-source', buildOpenSourceChunks());
         await replaceSourceChunks('resume', resume);
         await replaceSourceChunks('project', projects);
+        await replaceSourceChunks('open-source', openSource);
         console.log('=== ingest complete');
     } finally {
         await mongoose.disconnect();
